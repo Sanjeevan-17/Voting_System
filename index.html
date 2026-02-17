@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Voting Dashboard</title>
+
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;500;700&display=swap" rel="stylesheet">
+
+<!-- Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<!-- Confetti -->
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+
+<style>
+*{margin:0;padding:0;box-sizing:border-box;font-family:"Poppins",sans-serif;}
+
+body{
+    min-height:100vh;
+    background: linear-gradient(135deg,#6a11cb,#2575fc);
+    color:white;
+    transition:0.3s;
+}
+
+.topbar{
+    display:flex;
+    justify-content:space-between;
+    padding:15px 25px;
+    background: rgba(255,255,255,0.1);
+    backdrop-filter: blur(12px);
+}
+
+button{
+    border:none;
+    padding:8px 16px;
+    border-radius:20px;
+    cursor:pointer;
+}
+
+.container{
+    width:90%;
+    max-width:900px;
+    margin:auto;
+    margin-top:25px;
+}
+
+.search{
+    width:100%;
+    padding:12px;
+    border-radius:10px;
+    border:none;
+    margin-bottom:15px;
+}
+
+.card{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    background: rgba(255,255,255,0.15);
+    backdrop-filter: blur(12px);
+    padding:18px;
+    border-radius:14px;
+    margin:12px 0;
+    transition:0.3s;
+}
+
+.card:hover{transform:scale(1.02);}
+
+.card img{
+    width:60px;
+    height:60px;
+    border-radius:50%;
+    margin-right:15px;
+    cursor:pointer;
+}
+
+.vote-btn{
+    background:white;
+    color:#2575fc;
+    font-weight:600;
+}
+
+.vote-btn:disabled{
+    opacity:0.5;
+    cursor:not-allowed;
+}
+
+.bar{
+    height:8px;
+    background:#ffffff40;
+    border-radius:10px;
+    margin-top:6px;
+    overflow:hidden;
+}
+
+.fill{
+    height:100%;
+    background:white;
+    width:0%;
+    transition:width 0.8s ease;
+}
+
+/* Modal */
+.modal{
+    position:fixed;
+    top:0;left:0;
+    width:100%;height:100%;
+    background:#00000088;
+    display:none;
+    justify-content:center;
+    align-items:center;
+}
+
+.modal-box{
+    background:white;
+    color:black;
+    padding:25px;
+    border-radius:12px;
+}
+
+.dark{background:#111;}
+</style>
+</head>
+
+<body>
+
+<div class="topbar">
+    <div id="welcome">Welcome 👋</div>
+    <div>
+        <button onclick="toggleMode()">🌙 Mode</button>
+        <button onclick="openChart()">Results</button>
+        <button onclick="logout()">Logout</button>
+    </div>
+</div>
+
+<div class="container">
+<input class="search" placeholder="Search candidate..." onkeyup="searchCandidate(this.value)">
+<div id="candidates"></div>
+</div>
+
+<!-- Vote Modal -->
+<div class="modal" id="modal">
+<div class="modal-box">
+<p>Confirm your vote?</p>
+<button onclick="confirmVote()">Yes</button>
+<button onclick="closeModal()">Cancel</button>
+</div>
+</div>
+
+<!-- Profile Modal -->
+<div class="modal" id="profileModal">
+<div class="modal-box" id="profileBox"></div>
+</div>
+
+<!-- Chart Modal -->
+<div class="modal" id="chartModal">
+<div class="modal-box">
+<canvas id="chart" width="300"></canvas>
+<button onclick="closeChart()">Close</button>
+</div>
+</div>
+
+<!-- Admin Modal -->
+<div class="modal" id="adminModal">
+<div class="modal-box">
+<h3>Add Candidate</h3>
+<input id="newName" placeholder="Name"><br><br>
+<input id="newImg" placeholder="Image URL"><br><br>
+<button onclick="addCandidate()">Add</button>
+<button onclick="closeAdmin()">Close</button>
+</div>
+</div>
+
+<script>
+
+// Session
+if(localStorage.getItem("loggedIn")!=="true"){
+    window.location.href="login.html";
+}
+
+document.getElementById("welcome").innerText =
+"Welcome "+localStorage.getItem("user")+" 👋";
+
+// Dark mode
+if(localStorage.getItem("mode")=="dark")
+    document.body.classList.add("dark");
+
+function toggleMode(){
+    document.body.classList.toggle("dark");
+    localStorage.setItem("mode",
+    document.body.classList.contains("dark")?"dark":"light");
+}
+
+// Toast
+function toast(msg){
+    let t=document.createElement("div");
+    t.innerText=msg;
+    t.style.position="fixed";
+    t.style.bottom="20px";
+    t.style.left="50%";
+    t.style.transform="translateX(-50%)";
+    t.style.background="black";
+    t.style.color="white";
+    t.style.padding="10px 20px";
+    t.style.borderRadius="20px";
+    document.body.appendChild(t);
+    setTimeout(()=>t.remove(),2000);
+}
+
+// Data
+let voted = localStorage.getItem("voted")==="true";
+let selectedCandidate=null;
+
+let data=[
+{name:"Candidate A",votes:3,img:"https://i.pravatar.cc/60?img=1"},
+{name:"Candidate B",votes:5,img:"https://i.pravatar.cc/60?img=2"},
+{name:"Candidate C",votes:2,img:"https://i.pravatar.cc/60?img=3"}
+];
+
+// Render
+function render(list=data){
+let html="";
+let total=data.reduce((t,c)=>t+c.votes,0);
+
+list.forEach((c,i)=>{
+let percent = total ? (c.votes/total*100) : 0;
+
+html+=`
+<div class="card">
+<div style="display:flex;align-items:center">
+<img src="${c.img}" onclick="openProfile(${i})">
+<div>
+<b>${c.name}</b>
+<div class="bar">
+<div class="fill" style="width:${percent}%"></div>
+</div>
+</div>
+</div>
+<button class="vote-btn"
+${voted?"disabled":""}
+onclick="vote(${i})">
+${voted?"Voted":"Vote"}
+</button>
+</div>`;
+});
+
+document.getElementById("candidates").innerHTML=html;
+}
+
+// Vote
+function vote(i){
+if(voted){toast("Already voted");return;}
+selectedCandidate=i;
+document.getElementById("modal").style.display="flex";
+}
+
+function confirmVote(){
+data[selectedCandidate].votes++;
+voted=true;
+localStorage.setItem("voted","true");
+closeModal();
+render();
+confetti();
+toast("Vote Submitted!");
+}
+
+// Profile Modal
+function openProfile(i){
+document.getElementById("profileBox").innerHTML=
+`<h3>${data[i].name}</h3>
+<img src="${data[i].img}" width="100"><br>
+Votes: ${data[i].votes}<br><br>
+<button onclick="closeProfile()">Close</button>`;
+document.getElementById("profileModal").style.display="flex";
+}
+function closeProfile(){
+document.getElementById("profileModal").style.display="none";
+}
+
+// Chart
+let chart;
+function openChart(){
+document.getElementById("chartModal").style.display="flex";
+
+let ctx=document.getElementById("chart");
+if(chart) chart.destroy();
+
+chart=new Chart(ctx,{
+type:"pie",
+data:{
+labels:data.map(c=>c.name),
+datasets:[{
+data:data.map(c=>c.votes)
+}]
+}
+});
+}
+function closeChart(){
+document.getElementById("chartModal").style.display="none";
+}
+
+// Admin hidden access: press SHIFT+A
+document.addEventListener("keydown",e=>{
+if(e.shiftKey && e.key==="A"){
+document.getElementById("adminModal").style.display="flex";
+}
+});
+
+function addCandidate(){
+let n=document.getElementById("newName").value;
+let i=document.getElementById("newImg").value;
+if(n){
+data.push({name:n,votes:0,img:i});
+render();
+toast("Candidate Added");
+}
+closeAdmin();
+}
+function closeAdmin(){
+document.getElementById("adminModal").style.display="none";
+}
+
+// Misc
+function closeModal(){document.getElementById("modal").style.display="none";}
+function logout(){localStorage.removeItem("loggedIn");window.location.href="login.html";}
+function searchCandidate(t){
+render(data.filter(c=>c.name.toLowerCase().includes(t.toLowerCase())));
+}
+
+render();
+</script>
+
+</body>
+</html>
